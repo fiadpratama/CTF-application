@@ -103,29 +103,38 @@ function formatRetry(seconds) {
 /**
  * Extracts and normalizes the client IP address from platform proxy headers.
  * Trusts Vercel's edge-injected 'x-real-ip' header only when executing on Vercel,
- * falling back to Express 'req.ip' elsewhere to prevent client header spoofing.
+ * falling back to Express 'req.ip' and socket remoteAddress elsewhere to prevent
+ * client header spoofing and avoid shared fallback buckets.
  *
  * @param {import('express').Request} req - Express request object
- * @returns {string} Normalized client IP identifier
+ * @returns {string|null} Normalized client IP identifier, or null if unavailable
  */
 function resolveClientIp(req) {
     const isVercel = Boolean(process.env.VERCEL);
     const edgeRealIp = isVercel ? req.headers['x-real-ip'] : undefined;
     const rawIp = (typeof edgeRealIp === 'string' && edgeRealIp.trim() !== '')
         ? edgeRealIp.trim()
-        : (req.ip || 'unknown');
-    return rawIp.replace(/^::ffff:/, '');
+        : (typeof req.ip === 'string' && req.ip.trim() !== ''
+            ? req.ip.trim()
+            : (typeof req.socket?.remoteAddress === 'string' && req.socket.remoteAddress.trim() !== ''
+                ? req.socket.remoteAddress.trim()
+                : null));
+    return rawIp ? rawIp.replace(/^::ffff:/, '') : null;
 }
 
 /**
  * Evaluates whether the request IP has exceeded rate limit thresholds.
  * 
- * @param {string} ip - Client IP address
+ * @param {string|null} ip - Client IP address
  * @returns {Promise<{allowed: boolean, retryAfter?: number, unavailable?: boolean}>} Rate check decision
  */
 async function checkRateLimit(ip) {
+    if (typeof ip !== 'string' || ip.trim() === '') {
+        console.error("[RATE_LIMIT_ERROR]", "Unable to resolve client IP");
+        return { allowed: false, unavailable: true };
+    }
     try {
-        const clientIp = ip || 'unknown';
+        const clientIp = ip.trim();
         const banKey = `banned:${clientIp}`;
         const rateKey = `ratelimit:${clientIp}`;
         const violationKey = `violations:${clientIp}`;
@@ -145,11 +154,15 @@ async function checkRateLimit(ip) {
             ]
         );
 
+        if (Array.isArray(result) && Number(result[0]) === 1) {
+            return { allowed: true };
+        }
         if (Array.isArray(result) && Number(result[0]) === 0) {
             const retryAfter = Number(result[1]) > 0 ? Number(result[1]) : 60;
             return { allowed: false, retryAfter };
         }
-        return { allowed: true };
+        console.error("[RATE_LIMIT_ERROR]", "Unexpected Redis eval response");
+        return { allowed: false, unavailable: true };
     } catch (redisError) {
         console.error("[RATE_LIMIT_ERROR]", redisError.message);
         return { allowed: false, unavailable: true };

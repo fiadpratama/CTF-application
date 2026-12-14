@@ -7,10 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
-import android.view.View;
 import android.view.inputmethod.EditorInfo;
-import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.splashscreen.SplashScreen;
@@ -81,12 +78,9 @@ public class MainActivity extends AppCompatActivity {
         SystemUiHelper.attachMainLayoutInsets(this, binding.mainLayout, binding.terminalScrollView);
 
         terminalLogger = new TerminalLogger(binding.terminalLogText, binding.terminalScrollView, handler);
-        honorScreenManager = new HonorScreenManager(this, binding, new Runnable() {
-            @Override
-            public void run() {
-                if (soundEffects != null) {
-                    soundEffects.playButtonBeep();
-                }
+        honorScreenManager = new HonorScreenManager(this, binding, () -> {
+            if (soundEffects != null) {
+                soundEffects.playButtonBeep();
             }
         });
 
@@ -197,77 +191,63 @@ public class MainActivity extends AppCompatActivity {
      * Initializes click and touch listeners for interactive views.
      */
     private void setupListeners() {
-        binding.honorScroll.setOnTouchListener(new View.OnTouchListener() {
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
+        binding.honorScroll.setOnTouchListener((v, event) -> true);
+
+        binding.unlockButton.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            SystemUiHelper.hideKeyboard(MainActivity.this);
+            if (!checkClientRateLimit()) {
+                return;
+            }
+
+            isRequestRunning = true;
+            setButtonsState(false);
+            soundEffects.playButtonBeep();
+            terminalLogger.log(getString(R.string.log_handshake_start));
+            unlockVault();
+        });
+
+        binding.flagInput.setOnEditorActionListener((v, actionId, event) -> {
+            boolean isDoneAction = actionId == EditorInfo.IME_ACTION_DONE;
+            boolean isEnterKey = event != null
+                    && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == KeyEvent.ACTION_DOWN;
+            if (isDoneAction || isEnterKey) {
+                if (binding.submitFlagBtn.isEnabled()) {
+                    binding.submitFlagBtn.performClick();
+                }
                 return true;
             }
+            return false;
         });
 
-        binding.unlockButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                SystemUiHelper.hideKeyboard(MainActivity.this);
-                if (!checkClientRateLimit()) {
-                    return;
-                }
-
-                isRequestRunning = true;
-                setButtonsState(false);
-                soundEffects.playButtonBeep();
-                terminalLogger.log(getString(R.string.log_handshake_start));
-                unlockVault();
+        binding.submitFlagBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            SystemUiHelper.hideKeyboard(MainActivity.this);
+            if (appRateLimiter.isBanned()) {
+                String dur = ToastHelper.formatDuration(appRateLimiter.getRemainingBanSeconds());
+                showThrottledAlert(String.format(getString(R.string.toast_rate_limited), dur), false);
+                return;
             }
-        });
-
-        binding.flagInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override
-            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
-                boolean isDoneAction = actionId == EditorInfo.IME_ACTION_DONE;
-                boolean isEnterKey = event != null
-                        && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
-                        && event.getAction() == KeyEvent.ACTION_DOWN;
-                if (isDoneAction || isEnterKey) {
-                    if (binding.submitFlagBtn.isEnabled()) {
-                        binding.submitFlagBtn.performClick();
-                    }
-                    return true;
-                }
-                return false;
+            if (isRequestRunning) {
+                return;
             }
-        });
 
-        binding.submitFlagBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                SystemUiHelper.hideKeyboard(MainActivity.this);
-                if (appRateLimiter.isBanned()) {
-                    String dur = ToastHelper.formatDuration(appRateLimiter.getRemainingBanSeconds());
-                    showThrottledAlert(String.format(getString(R.string.toast_rate_limited), dur), false);
-                    return;
-                }
-                if (isRequestRunning) {
-                    return;
-                }
-
-                String flag = binding.flagInput.getText().toString().trim();
-                if (flag.isEmpty()) {
-                    showThrottledAlert(getString(R.string.toast_empty_flag), false);
-                    return;
-                }
-
-                if (!checkClientRateLimit()) {
-                    return;
-                }
-
-                isRequestRunning = true;
-                setButtonsState(false);
-                soundEffects.playButtonBeep();
-                terminalLogger.log(getString(R.string.log_flag_submitting));
-                verifyFlag(flag);
+            String flag = binding.flagInput.getText().toString().trim();
+            if (flag.isEmpty()) {
+                showThrottledAlert(getString(R.string.toast_empty_flag), false);
+                return;
             }
+
+            if (!checkClientRateLimit()) {
+                return;
+            }
+
+            isRequestRunning = true;
+            setButtonsState(false);
+            soundEffects.playButtonBeep();
+            terminalLogger.log(getString(R.string.log_flag_submitting));
+            verifyFlag(flag);
         });
     }
 
@@ -275,12 +255,7 @@ public class MainActivity extends AppCompatActivity {
      * Dispatches the Phase 1 cryptographic handshake sequence via {@link VaultProtocolController}.
      */
     private void unlockVault() {
-        protocolController.executeStage1Handshake(new VaultProtocolController.KeyProvider() {
-            @Override
-            public String getKey() {
-                return getE2EKey();
-            }
-        }, new VaultProtocolController.Stage1Callback() {
+        protocolController.executeStage1Handshake(this::getE2EKey, new VaultProtocolController.Stage1Callback() {
             @Override
             public void onTransmitting() {
                 if (SystemUiHelper.isActivityAlive(MainActivity.this)) {
@@ -291,16 +266,13 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onResult(final int responseCode, String displayMessage) {
                 if (!SystemUiHelper.isActivityAlive(MainActivity.this)) return;
-                terminalLogger.log("> [" + responseCode + "] " + displayMessage, new TerminalLogger.OnCompleteListener() {
-                    @Override
-                    public void onComplete() {
-                        if (!SystemUiHelper.isActivityAlive(MainActivity.this)) return;
-                        if (responseCode != 200) {
-                            soundEffects.playErrorAlert();
-                        }
-                        isRequestRunning = false;
-                        setButtonsState(true);
+                terminalLogger.log("> [" + responseCode + "] " + displayMessage, () -> {
+                    if (!SystemUiHelper.isActivityAlive(MainActivity.this)) return;
+                    if (responseCode != 200) {
+                        soundEffects.playErrorAlert();
                     }
+                    isRequestRunning = false;
+                    setButtonsState(true);
                 });
             }
 
@@ -327,28 +299,22 @@ public class MainActivity extends AppCompatActivity {
             public void onVerified(String debriefMessage) {
                 if (!SystemUiHelper.isActivityAlive(MainActivity.this)) return;
                 isRequestRunning = false;
-                honorScreenManager.start(debriefMessage, new HonorScreenManager.OnCinematicFinishedListener() {
-                    @Override
-                    public void onFinished() {
-                        if (!SystemUiHelper.isActivityAlive(MainActivity.this)) return;
-                        terminalLogger.clear();
-                        setButtonsState(true);
-                        terminalLogger.log(getString(R.string.log_system_rebooted));
-                    }
+                honorScreenManager.start(debriefMessage, () -> {
+                    if (!SystemUiHelper.isActivityAlive(MainActivity.this)) return;
+                    terminalLogger.clear();
+                    setButtonsState(true);
+                    terminalLogger.log(getString(R.string.log_system_rebooted));
                 });
             }
 
             @Override
             public void onRejected(int responseCode, String displayMessage) {
                 if (!SystemUiHelper.isActivityAlive(MainActivity.this)) return;
-                terminalLogger.log("> [" + responseCode + "] " + displayMessage, new TerminalLogger.OnCompleteListener() {
-                    @Override
-                    public void onComplete() {
-                        if (!SystemUiHelper.isActivityAlive(MainActivity.this)) return;
-                        soundEffects.playErrorAlert();
-                        isRequestRunning = false;
-                        setButtonsState(true);
-                    }
+                terminalLogger.log("> [" + responseCode + "] " + displayMessage, () -> {
+                    if (!SystemUiHelper.isActivityAlive(MainActivity.this)) return;
+                    soundEffects.playErrorAlert();
+                    isRequestRunning = false;
+                    setButtonsState(true);
                 });
             }
 
@@ -369,17 +335,14 @@ public class MainActivity extends AppCompatActivity {
      */
     private void handleRateLimitedResponse(int responseCode, String displayMessage, final int retryAfterSeconds) {
         if (!SystemUiHelper.isActivityAlive(this)) return;
-        terminalLogger.log("> [" + responseCode + "] " + displayMessage, new TerminalLogger.OnCompleteListener() {
-            @Override
-            public void onComplete() {
-                if (!SystemUiHelper.isActivityAlive(MainActivity.this)) return;
-                appRateLimiter.applyServerBan(retryAfterSeconds);
-                long effectiveSeconds = Math.max(1L, appRateLimiter.getRemainingBanSeconds());
-                String formattedDur = ToastHelper.formatDuration(effectiveSeconds);
-                showThrottledAlert(String.format(getString(R.string.toast_rate_limited), formattedDur), true);
-                isRequestRunning = false;
-                setButtonsState(true);
-            }
+        terminalLogger.log("> [" + responseCode + "] " + displayMessage, () -> {
+            if (!SystemUiHelper.isActivityAlive(MainActivity.this)) return;
+            appRateLimiter.applyServerBan(retryAfterSeconds);
+            long effectiveSeconds = Math.max(1L, appRateLimiter.getRemainingBanSeconds());
+            String formattedDur = ToastHelper.formatDuration(effectiveSeconds);
+            showThrottledAlert(String.format(getString(R.string.toast_rate_limited), formattedDur), true);
+            isRequestRunning = false;
+            setButtonsState(true);
         });
     }
 
@@ -388,16 +351,13 @@ public class MainActivity extends AppCompatActivity {
      */
     private void handleTransportError(final String errorCode) {
         if (!SystemUiHelper.isActivityAlive(this)) return;
-        terminalLogger.log(translateErrorCode(errorCode), new TerminalLogger.OnCompleteListener() {
-            @Override
-            public void onComplete() {
-                if (!SystemUiHelper.isActivityAlive(MainActivity.this)) return;
-                if (!"UNEXPECTED".equals(errorCode)) {
-                    soundEffects.playErrorAlert();
-                }
-                isRequestRunning = false;
-                setButtonsState(true);
+        terminalLogger.log(translateErrorCode(errorCode), () -> {
+            if (!SystemUiHelper.isActivityAlive(MainActivity.this)) return;
+            if (!"UNEXPECTED".equals(errorCode)) {
+                soundEffects.playErrorAlert();
             }
+            isRequestRunning = false;
+            setButtonsState(true);
         });
     }
 

@@ -20,9 +20,12 @@ if (process.env.VERCEL || process.env.TRUST_PROXY === '1') {
     app.set('trust proxy', 1);
 }
 
-app.use('/api/vault', (_req, res, next) => {
+app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
+    if (process.env.VERCEL) {
+        res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
+    }
     next();
 });
 

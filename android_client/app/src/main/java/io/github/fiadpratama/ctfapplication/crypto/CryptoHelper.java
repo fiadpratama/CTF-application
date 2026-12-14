@@ -18,6 +18,7 @@ import javax.crypto.spec.SecretKeySpec;
 public class CryptoHelper {
 
     private static final String HANDSHAKE_INTEGRITY_SEED = "V4ult_S3cr3t_S4lt_9921";
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     /**
      * Computes a SHA-256 integrity signature for the initial handshake timestamp.
@@ -58,7 +59,7 @@ public class CryptoHelper {
         }
 
         byte[] iv = new byte[12];
-        new SecureRandom().nextBytes(iv);
+        SECURE_RANDOM.nextBytes(iv);
 
         SecretKeySpec secretKey = new SecretKeySpec(keyBytes, "AES");
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");

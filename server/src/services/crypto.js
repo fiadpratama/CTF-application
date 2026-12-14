@@ -39,6 +39,31 @@ function decryptPayload(encryptedBase64, ivBase64, authTagBase64) {
     }
 }
 
+/**
+ * Validates and decrypts an E2EE request body envelope ({ payload, iv, tag }).
+ *
+ * @param {object} body - Parsed Express request body
+ * @returns {{ ok: true, data: object } | { ok: false, status: 400|401, error: string, message: string }}
+ */
+function decryptRequestEnvelope(body) {
+    const { payload, iv, tag } = body || {};
+    if (
+        typeof payload !== 'string' || payload.trim() === '' ||
+        typeof iv !== 'string' || iv.trim() === '' ||
+        typeof tag !== 'string' || tag.trim() === ''
+    ) {
+        return { ok: false, status: 400, error: "Bad Request", message: "E2EE payload required" };
+    }
+
+    const decryptedData = decryptPayload(payload, iv, tag);
+    if (!decryptedData) {
+        return { ok: false, status: 401, error: "Unauthorized", message: "Decryption failed" };
+    }
+
+    return { ok: true, data: decryptedData };
+}
+
 module.exports = {
-    decryptPayload
+    decryptPayload,
+    decryptRequestEnvelope
 };

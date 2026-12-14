@@ -41,17 +41,14 @@ public class TerminalLogger {
     private final Random random = new Random();
     private boolean isTyping = false;
 
-    private final Runnable typeRunnable = new Runnable() {
-        @Override
-        public void run() {
-            typeNextCharacter();
-        }
-    };
+    private final Runnable typeRunnable = this::typeNextCharacter;
+    private final Runnable scrollRunnable;
 
     public TerminalLogger(TextView terminalLog, NestedScrollView scrollView, Handler handler) {
         this.terminalLog = terminalLog;
         this.scrollView = scrollView;
         this.handler = handler;
+        this.scrollRunnable = () -> this.scrollView.fullScroll(View.FOCUS_DOWN);
     }
 
     /**
@@ -84,6 +81,7 @@ public class TerminalLogger {
      */
     public void clear() {
         handler.removeCallbacks(typeRunnable);
+        scrollView.removeCallbacks(scrollRunnable);
         entryQueue.clear();
         isTyping = false;
         terminalLog.setText("");
@@ -108,12 +106,8 @@ public class TerminalLogger {
         char c = currentEntry.text.charAt(currentEntry.charIndex++);
         terminalLog.append(String.valueOf(c));
 
-        scrollView.post(new Runnable() {
-            @Override
-            public void run() {
-                scrollView.fullScroll(View.FOCUS_DOWN);
-            }
-        });
+        scrollView.removeCallbacks(scrollRunnable);
+        scrollView.post(scrollRunnable);
 
         if (currentEntry.charIndex >= currentEntry.text.length()) {
             entryQueue.poll();
