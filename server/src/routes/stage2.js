@@ -7,7 +7,7 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const { SECRET_MULTIPLIER, JWT_SECRET } = require('../config');
-const { decryptPayload } = require('../services/crypto');
+const { decryptRequestEnvelope } = require('../services/crypto');
 const { issueSessionFlag } = require('../services/vaultState');
 
 const router = express.Router();
@@ -33,21 +33,16 @@ router.post('/stage2', async (req, res) => {
         return res.status(403).json({ status: 403, error: "Forbidden", message: "Invalid session token format" });
     }
 
-    const { payload, iv, tag } = req.body || {};
-    if (
-        typeof payload !== 'string' || payload.trim() === '' ||
-        typeof iv !== 'string' || iv.trim() === '' ||
-        typeof tag !== 'string' || tag.trim() === ''
-    ) {
-        return res.status(400).json({ status: 400, error: "Bad Request", message: "E2EE payload required" });
+    const envelope = decryptRequestEnvelope(req.body);
+    if (!envelope.ok) {
+        return res.status(envelope.status).json({
+            status: envelope.status,
+            error: envelope.error,
+            message: envelope.message
+        });
     }
 
-    const decryptedData = decryptPayload(payload, iv, tag);
-    if (!decryptedData) {
-        return res.status(401).json({ status: 401, error: "Unauthorized", message: "Decryption failed" });
-    }
-
-    const { answer } = decryptedData;
+    const { answer } = envelope.data;
     if (
         answer === undefined ||
         answer === null ||

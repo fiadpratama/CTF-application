@@ -8,26 +8,21 @@ const express = require('express');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { BACKDOOR_CODE, SECRET_MULTIPLIER, JWT_SECRET } = require('../config');
-const { decryptPayload } = require('../services/crypto');
+const { decryptRequestEnvelope } = require('../services/crypto');
 
 const router = express.Router();
 
 router.post('/stage1', (req, res) => {
-    const { payload, iv, tag } = req.body || {};
-    if (
-        typeof payload !== 'string' || payload.trim() === '' ||
-        typeof iv !== 'string' || iv.trim() === '' ||
-        typeof tag !== 'string' || tag.trim() === ''
-    ) {
-        return res.status(400).json({ status: 400, error: "Bad Request", message: "E2EE payload required" });
+    const envelope = decryptRequestEnvelope(req.body);
+    if (!envelope.ok) {
+        return res.status(envelope.status).json({
+            status: envelope.status,
+            error: envelope.error,
+            message: envelope.message
+        });
     }
 
-    const decryptedData = decryptPayload(payload, iv, tag);
-    if (!decryptedData) {
-        return res.status(401).json({ status: 401, error: "Unauthorized", message: "Decryption failed" });
-    }
-
-    const { backdoor_code: candidateBackdoor } = decryptedData;
+    const { backdoor_code: candidateBackdoor } = envelope.data;
     if (candidateBackdoor === undefined || candidateBackdoor === null || typeof candidateBackdoor !== 'string' || candidateBackdoor.trim() === '') {
         return res.status(400).json({ status: 400, error: "Bad Request", message: "Missing backdoor_code parameter" });
     }

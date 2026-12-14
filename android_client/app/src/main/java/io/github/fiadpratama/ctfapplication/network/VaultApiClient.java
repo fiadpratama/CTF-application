@@ -1,9 +1,9 @@
 package io.github.fiadpratama.ctfapplication.network;
 
 import org.json.JSONObject;
-import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
@@ -22,6 +22,7 @@ import io.github.fiadpratama.ctfapplication.BuildConfig;
 public class VaultApiClient {
 
     private static final String BASE_URL = "https://server-umber-eta.vercel.app/api/vault";
+    private static final int MAX_RESPONSE_BYTES = 65536;
     public static final String STAGE1_URL = BASE_URL + "/stage1";
     public static final String VERIFY_FLAG_URL = BASE_URL + "/verify-flag";
 
@@ -67,18 +68,26 @@ public class VaultApiClient {
             int responseCode = conn.getResponseCode();
             InputStream stream = (responseCode >= 200 && responseCode < 400) ? conn.getInputStream() : conn.getErrorStream();
 
-            StringBuilder response = new StringBuilder();
+            String responseBody = "";
             if (stream != null) {
-                try (BufferedReader in = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = in.readLine()) != null) {
-                        response.append(line);
+                try (InputStream in = stream;
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[4096];
+                    int totalBytes = 0;
+                    int bytesRead;
+                    while ((bytesRead = in.read(buffer)) != -1) {
+                        totalBytes += bytesRead;
+                        if (totalBytes > MAX_RESPONSE_BYTES) {
+                            throw new IOException("Response body exceeds " + MAX_RESPONSE_BYTES + " bytes");
+                        }
+                        out.write(buffer, 0, bytesRead);
                     }
+                    responseBody = new String(out.toByteArray(), StandardCharsets.UTF_8);
                 }
             }
 
             if (callback != null) {
-                callback.onResponse(responseCode, response.toString());
+                callback.onResponse(responseCode, responseBody);
             }
         } catch (UnknownHostException | java.net.ConnectException | java.net.NoRouteToHostException e) {
             if (callback != null) {

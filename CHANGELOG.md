@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.4] - 2026-12-14
+
+Fail-closed rate-limit hardening, global security headers with conditional HSTS, bounded Android HTTP response reading, shared E2EE envelope validation, and Java 17 client refinements.
+
+### Changed
+- **Shared E2EE Envelope Validation (`server/src/services/crypto.js`, `server/src/routes/stage1.js`, `server/src/routes/stage2.js`):** Extracted duplicated `{ payload, iv, tag }` validation and AES-256-GCM decryption logic into `decryptRequestEnvelope()` to enforce consistent `HTTP 400` / `HTTP 401` handling across Stage 1 and Stage 2 routes.
+- **Android Client Efficiency & Java 17 Modernization (`CryptoHelper.java`, `TerminalLogger.java`, `MainActivity.java`, `VaultProtocolController.java`, `HonorScreenManager.java`):** Reused a shared `private static final SecureRandom` instance in `CryptoHelper`, replaced per-character scroll `Runnable` allocations in `TerminalLogger` with a single debounced `scrollRunnable` cleaned up on `clear()`, and simplified SAM anonymous inner classes to Java 17 lambdas and method references.
+
+### Security
+- **Strict Fail-Closed Rate Limiter & Client IP Enforcement (`server/src/middleware/rateLimit.js`):** Hardened `checkRateLimit()` to use a strict whitelist (`[1, ...]` allow, `[0, ...]` reject) returning fail-closed `HTTP 503 Service Unavailable` on `null` or malformed `redis.eval()` responses, added `req.socket?.remoteAddress` fallback to `resolveClientIp()`, and eliminated the shared `'unknown'` IP bucket by failing closed (`HTTP 503`) when no client IP can be resolved.
+- **Global Security Headers & Conditional HSTS (`server/src/app.js`):** Promoted `X-Content-Type-Options: nosniff` and `Cache-Control: no-store` middleware to the global application level (covering non-`/api/vault` `404` responses) and added `Strict-Transport-Security: max-age=63072000; includeSubDomains` when `VERCEL` is active.
+- **Bounded HTTP Response Reading (`android_client/.../VaultApiClient.java`):** Enforced a `64 KB` (`65,536` byte) upper bound on server response streams in `postJson()`, failing safely to `onError("UNEXPECTED")` if exceeded to prevent client-side OOM on malformed or oversized responses.
+
+---
+
 ## [2.0.3] - 2026-11-25
 
 Standalone proxy-trust hardening, opt-in release keystore signing enforcement, fail-closed Redis state handling, contribution guidelines, and documentation refinements.

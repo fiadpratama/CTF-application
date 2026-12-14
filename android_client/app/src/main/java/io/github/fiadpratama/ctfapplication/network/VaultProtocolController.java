@@ -68,63 +68,42 @@ public class VaultProtocolController {
         if (executor.isShutdown()) {
             return;
         }
-        executor.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    String e2eKey = keyProvider.getKey();
-                    String timestamp = String.valueOf(System.currentTimeMillis() / 1000);
-                    String hash = CryptoHelper.computeHandshakeSignature(timestamp);
+        executor.execute(() -> {
+            try {
+                String e2eKey = keyProvider.getKey();
+                String timestamp = String.valueOf(System.currentTimeMillis() / 1000);
+                String hash = CryptoHelper.computeHandshakeSignature(timestamp);
 
-                    JSONObject payloadJson = new JSONObject();
-                    payloadJson.put("timestamp", timestamp);
-                    payloadJson.put("hash", hash);
+                JSONObject payloadJson = new JSONObject();
+                payloadJson.put("timestamp", timestamp);
+                payloadJson.put("hash", hash);
 
-                    byte[] keyBytes = e2eKey.getBytes(StandardCharsets.UTF_8);
-                    JSONObject encryptedPayload = CryptoHelper.encryptPayload(payloadJson, keyBytes);
+                byte[] keyBytes = e2eKey.getBytes(StandardCharsets.UTF_8);
+                JSONObject encryptedPayload = CryptoHelper.encryptPayload(payloadJson, keyBytes);
 
-                    mainHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            callback.onTransmitting();
-                        }
-                    });
+                mainHandler.post(callback::onTransmitting);
 
-                    VaultApiClient.postJson(VaultApiClient.STAGE1_URL, encryptedPayload, new VaultApiClient.ApiCallback() {
-                        @Override
-                        public void onResponse(final int responseCode, final String body) {
-                            final String displayMessage = VaultApiClient.extractDisplayMessage(body);
-                            mainHandler.post(new Runnable() {
-                                @Override
-                                public void run() {
-                                    if (responseCode == 429) {
-                                        int retrySec = VaultApiClient.extractRetryAfterSeconds(body, 300);
-                                        callback.onRateLimited(responseCode, displayMessage, retrySec);
-                                    } else {
-                                        callback.onResult(responseCode, displayMessage);
-                                    }
-                                }
-                            });
-                        }
+                VaultApiClient.postJson(VaultApiClient.STAGE1_URL, encryptedPayload, new VaultApiClient.ApiCallback() {
+                    @Override
+                    public void onResponse(final int responseCode, final String body) {
+                        final String displayMessage = VaultApiClient.extractDisplayMessage(body);
+                        mainHandler.post(() -> {
+                            if (responseCode == 429) {
+                                int retrySec = VaultApiClient.extractRetryAfterSeconds(body, 300);
+                                callback.onRateLimited(responseCode, displayMessage, retrySec);
+                            } else {
+                                callback.onResult(responseCode, displayMessage);
+                            }
+                        });
+                    }
 
-                        @Override
-                        public void onError(final String errorCode) {
-                            mainHandler.post(new Runnable() {
-                                @Override
-                                public void run() {
-                                    callback.onError(errorCode);
-                                }
-                            });
-                        }
-                    });
-                } catch (Exception e) {
-                    mainHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            callback.onError("UNEXPECTED");
-                        }
-                    });
-                }
+                    @Override
+                    public void onError(final String errorCode) {
+                        mainHandler.post(() -> callback.onError(errorCode));
+                    }
+                });
+            } catch (Exception e) {
+                mainHandler.post(() -> callback.onError("UNEXPECTED"));
             }
         });
     }
@@ -139,59 +118,43 @@ public class VaultProtocolController {
         if (executor.isShutdown()) {
             return;
         }
-        executor.execute(new Runnable() {
-            @Override
-            public void run() {
-                JSONObject json = new JSONObject();
-                try {
-                    json.put("flag", flag);
-                } catch (Exception e) {
-                    mainHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            callback.onError("UNEXPECTED");
+        executor.execute(() -> {
+            JSONObject json = new JSONObject();
+            try {
+                json.put("flag", flag);
+            } catch (Exception e) {
+                mainHandler.post(() -> callback.onError("UNEXPECTED"));
+                return;
+            }
+
+            VaultApiClient.postJson(VaultApiClient.VERIFY_FLAG_URL, json, new VaultApiClient.ApiCallback() {
+                @Override
+                public void onResponse(final int responseCode, final String body) {
+                    mainHandler.post(() -> {
+                        if (responseCode == 200) {
+                            try {
+                                JSONObject resJson = new JSONObject(body);
+                                callback.onVerified(resJson.getString("message"));
+                            } catch (Exception e) {
+                                callback.onError("UNEXPECTED");
+                            }
+                        } else {
+                            String displayMessage = VaultApiClient.extractDisplayMessage(body);
+                            if (responseCode == 429) {
+                                int retrySec = VaultApiClient.extractRetryAfterSeconds(body, 300);
+                                callback.onRateLimited(responseCode, displayMessage, retrySec);
+                            } else {
+                                callback.onRejected(responseCode, displayMessage);
+                            }
                         }
                     });
-                    return;
                 }
 
-                VaultApiClient.postJson(VaultApiClient.VERIFY_FLAG_URL, json, new VaultApiClient.ApiCallback() {
-                    @Override
-                    public void onResponse(final int responseCode, final String body) {
-                        mainHandler.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                if (responseCode == 200) {
-                                    try {
-                                        JSONObject resJson = new JSONObject(body);
-                                        callback.onVerified(resJson.getString("message"));
-                                    } catch (Exception e) {
-                                        callback.onError("UNEXPECTED");
-                                    }
-                                } else {
-                                    String displayMessage = VaultApiClient.extractDisplayMessage(body);
-                                    if (responseCode == 429) {
-                                        int retrySec = VaultApiClient.extractRetryAfterSeconds(body, 300);
-                                        callback.onRateLimited(responseCode, displayMessage, retrySec);
-                                    } else {
-                                        callback.onRejected(responseCode, displayMessage);
-                                    }
-                                }
-                            }
-                        });
-                    }
-
-                    @Override
-                    public void onError(final String errorCode) {
-                        mainHandler.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                callback.onError(errorCode);
-                            }
-                        });
-                    }
-                });
-            }
+                @Override
+                public void onError(final String errorCode) {
+                    mainHandler.post(() -> callback.onError(errorCode));
+                }
+            });
         });
     }
 }

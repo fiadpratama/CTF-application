@@ -199,18 +199,15 @@ public class HonorScreenManager {
         SystemUiHelper.setCinematicWindowMode(activity, true);
         SystemUiHelper.applyImmersiveMode(activity);
 
-        binding.honorSkipButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (state != State.PLAYING || !isForegroundEligible()) {
-                    return;
-                }
-                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                if (onSkipAction != null) {
-                    onSkipAction.run();
-                }
-                startFadeOut(FADE_SKIP_MS);
+        binding.honorSkipButton.setOnClickListener(v -> {
+            if (state != State.PLAYING || !isForegroundEligible()) {
+                return;
             }
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            if (onSkipAction != null) {
+                onSkipAction.run();
+            }
+            startFadeOut(FADE_SKIP_MS);
         });
 
         startLayoutFadeIn();
@@ -235,77 +232,68 @@ public class HonorScreenManager {
     }
 
     private void scheduleTimeline() {
-        scrollRunnable = new Runnable() {
-            @Override
-            public void run() {
-                scrollRunnable = null;
-                remainingScrollDelayMs = 0L;
-                if (state != State.PLAYING || !isForegroundEligible()) {
-                    return;
-                }
-                NestedScrollView scroll = binding.honorScroll;
-                View content = scroll.getChildAt(0);
-                if (content != null) {
-                    int maxScroll = content.getHeight() - scroll.getHeight();
-                    if (maxScroll > 0) {
-                        cancelAnimator(scrollAnimator);
-                        scrollAnimator = ObjectAnimator.ofInt(scroll, "scrollY", 0, maxScroll);
-                        scrollAnimator.setDuration(SCROLL_DURATION_MS);
-                        scrollAnimator.setInterpolator(new LinearInterpolator());
-                        scrollAnimator.addListener(new AnimatorListenerAdapter() {
-                            @Override
-                            public void onAnimationEnd(Animator animation) {
-                                if (scrollAnimator == animation) {
-                                    scrollAnimator = null;
-                                }
+        scrollRunnable = () -> {
+            scrollRunnable = null;
+            remainingScrollDelayMs = 0L;
+            if (state != State.PLAYING || !isForegroundEligible()) {
+                return;
+            }
+            NestedScrollView scroll = binding.honorScroll;
+            View content = scroll.getChildAt(0);
+            if (content != null) {
+                int maxScroll = content.getHeight() - scroll.getHeight();
+                if (maxScroll > 0) {
+                    cancelAnimator(scrollAnimator);
+                    scrollAnimator = ObjectAnimator.ofInt(scroll, "scrollY", 0, maxScroll);
+                    scrollAnimator.setDuration(SCROLL_DURATION_MS);
+                    scrollAnimator.setInterpolator(new LinearInterpolator());
+                    scrollAnimator.addListener(new AnimatorListenerAdapter() {
+                        @Override
+                        public void onAnimationEnd(Animator animation) {
+                            if (scrollAnimator == animation) {
+                                scrollAnimator = null;
                             }
-                        });
-                        scrollAnimator.start();
-                    }
+                        }
+                    });
+                    scrollAnimator.start();
                 }
             }
         };
         handler.postDelayed(scrollRunnable, remainingScrollDelayMs);
 
-        skipRevealRunnable = new Runnable() {
-            @Override
-            public void run() {
-                skipRevealRunnable = null;
-                remainingSkipDelayMs = 0L;
-                if (state != State.PLAYING || !isForegroundEligible()) {
-                    return;
-                }
-                binding.honorSkipButton.setVisibility(View.VISIBLE);
-                binding.honorSkipButton.setAlpha(0.0f);
-                binding.honorSkipButton.setEnabled(true);
-
-                cancelAnimator(skipFadeAnimator);
-                skipFadeAnimator = ObjectAnimator.ofFloat(binding.honorSkipButton, View.ALPHA, 0.0f, 1.0f);
-                skipFadeAnimator.setDuration(SKIP_FADE_IN_MS);
-                skipFadeAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
-                skipFadeAnimator.addListener(new AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(Animator animation) {
-                        if (skipFadeAnimator == animation) {
-                            skipFadeAnimator = null;
-                        }
-                    }
-                });
-                skipFadeAnimator.start();
+        skipRevealRunnable = () -> {
+            skipRevealRunnable = null;
+            remainingSkipDelayMs = 0L;
+            if (state != State.PLAYING || !isForegroundEligible()) {
+                return;
             }
+            binding.honorSkipButton.setVisibility(View.VISIBLE);
+            binding.honorSkipButton.setAlpha(0.0f);
+            binding.honorSkipButton.setEnabled(true);
+
+            cancelAnimator(skipFadeAnimator);
+            skipFadeAnimator = ObjectAnimator.ofFloat(binding.honorSkipButton, View.ALPHA, 0.0f, 1.0f);
+            skipFadeAnimator.setDuration(SKIP_FADE_IN_MS);
+            skipFadeAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+            skipFadeAnimator.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (skipFadeAnimator == animation) {
+                        skipFadeAnimator = null;
+                    }
+                }
+            });
+            skipFadeAnimator.start();
         };
         handler.postDelayed(skipRevealRunnable, remainingSkipDelayMs);
 
-        transitionRunnable = new Runnable() {
-            @Override
-            public void run() {
-                transitionRunnable = null;
-                remainingTransitionMs = 0L;
-                if (state != State.PLAYING || !isForegroundEligible()) {
-                    return;
-                }
-                startFadeOut(FADE_STANDARD_MS);
+        transitionRunnable = () -> {
+            transitionRunnable = null;
+            remainingTransitionMs = 0L;
+            if (state != State.PLAYING || !isForegroundEligible()) {
+                return;
             }
+            startFadeOut(FADE_STANDARD_MS);
         };
         handler.postDelayed(transitionRunnable, remainingTransitionMs);
     }
@@ -318,14 +306,11 @@ public class HonorScreenManager {
                 return;
             }
             mediaPlayer = player;
-            player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
-                @Override
-                public boolean onError(MediaPlayer mp, int what, int extra) {
-                    if (mediaPlayer == mp) {
-                        releaseAudioResources();
-                    }
-                    return true;
+            player.setOnErrorListener((mp, what, extra) -> {
+                if (mediaPlayer == mp) {
+                    releaseAudioResources();
                 }
+                return true;
             });
             player.setLooping(false);
             setMediaPlayerVolumeSafe(player, 0.0f);
@@ -344,13 +329,10 @@ public class HonorScreenManager {
         audioFadeAnimator = ValueAnimator.ofFloat(0.0f, 1.0f);
         audioFadeAnimator.setDuration(FADE_STANDARD_MS);
         audioFadeAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
-        audioFadeAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-            @Override
-            public void onAnimationUpdate(ValueAnimator animation) {
-                if (mediaPlayer == ownedPlayer) {
-                    float vol = (float) animation.getAnimatedValue();
-                    setMediaPlayerVolumeSafe(ownedPlayer, vol);
-                }
+        audioFadeAnimator.addUpdateListener(animation -> {
+            if (mediaPlayer == ownedPlayer) {
+                float vol = (float) animation.getAnimatedValue();
+                setMediaPlayerVolumeSafe(ownedPlayer, vol);
             }
         });
         audioFadeAnimator.addListener(new AnimatorListenerAdapter() {
@@ -407,13 +389,10 @@ public class HonorScreenManager {
             float startVol = currentAudioVolume > 0.0f ? currentAudioVolume : 1.0f;
             audioFadeAnimator = ValueAnimator.ofFloat(startVol, 0.0f);
             audioFadeAnimator.setDuration(fadeDurationMs);
-            audioFadeAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override
-                public void onAnimationUpdate(ValueAnimator animation) {
-                    if (mediaPlayer == ownedPlayer) {
-                        float vol = (float) animation.getAnimatedValue();
-                        setMediaPlayerVolumeSafe(ownedPlayer, vol);
-                    }
+            audioFadeAnimator.addUpdateListener(animation -> {
+                if (mediaPlayer == ownedPlayer) {
+                    float vol = (float) animation.getAnimatedValue();
+                    setMediaPlayerVolumeSafe(ownedPlayer, vol);
                 }
             });
             audioFadeAnimator.addListener(new AnimatorListenerAdapter() {
@@ -626,12 +605,9 @@ public class HonorScreenManager {
         binding.honorScroll.stopNestedScroll();
         binding.honorScroll.scrollTo(0, 0);
         binding.honorScroll.setScrollY(0);
-        binding.honorScroll.post(new Runnable() {
-            @Override
-            public void run() {
-                if (!isDestroyed && binding != null && SystemUiHelper.isActivityAlive(activity)) {
-                    binding.honorScroll.scrollTo(0, 0);
-                }
+        binding.honorScroll.post(() -> {
+            if (!isDestroyed && binding != null && SystemUiHelper.isActivityAlive(activity)) {
+                binding.honorScroll.scrollTo(0, 0);
             }
         });
     }
